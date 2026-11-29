@@ -7,6 +7,7 @@ const MauiPhotos = (() => {
   let ready = null; // photos fetched and waiting for a tap on the share sheet: {chunks, next, total}
   const SHARE_IOS = 20, SHARE_ANDROID = 10, SHARE_BYTES = 45*1024*1024, MAX_SAVE = 200; // Chrome on Android shares at most 10 files / 50 MB at once
   const ANDROID = /Android/i.test(globalThis.navigator?.userAgent||'');
+  let signedAt = 0; // when the gallery's photo links were made (they last 5 minutes)
   const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const canUpload = () => PEOPLE.includes(viewer);
   const canDelete = () => viewer === 'Bryant';
@@ -51,7 +52,7 @@ const MauiPhotos = (() => {
       const signed=data.length?await client.storage.from(BUCKET).createSignedUrls(data.map(r=>r.storage_path),300):{data:[],error:null};
       if(signed.error)throw signed.error;
       if(run!==epoch||!canRead())return;
-      more=result.data.length>limit;rows=data.map((r,i)=>({...r,url:signed.data[i]?.signedUrl}));
+      more=result.data.length>limit;rows=data.map((r,i)=>({...r,url:signed.data[i]?.signedUrl}));signedAt=Date.now();
       if(rows.some(r=>!r.url))notice='Some photos could not load. Tap Refresh to try again.';
       void loadRequests();
     } catch(e) {
@@ -64,7 +65,7 @@ const MauiPhotos = (() => {
     if(!client)return '<section class="card"><h2>Trip photos</h2><p>Waiting for the trip connection. Check your connection and reload the app.</p></section>';
     return `<section class="card memories"><h2>Trip photos</h2><p>Capture the trip, one memory at a time.</p><p role="status" aria-live="polite">${esc(notice)}</p>
     ${canUpload()?`<p>Uploading as <b>${esc(viewer)}</b>. Change your profile at the top to switch names.</p><form id="photo-upload"><fieldset ${busy?'disabled':''}><label>Take a photo<input name="camera" type="file" accept="image/*" capture="environment"></label><label>Or choose photos<input name="library" type="file" accept="image/*" multiple></label><p class="sub">Pick up to ${MAX_BATCH} photos at once, each up to 40 MB. The caption, day and activity go on every photo in the batch. Keep the app open until it finishes. Shared copies are resized; keep originals on your phone. If HEIC cannot open, choose a JPEG copy.</p><label>Caption (optional)<input name="caption" maxlength="500"></label><label>Trip day (optional)<select name="trip_day"><option value="">No day</option>${days().map(d=>`<option ${d===hawaiiDay(Date.now())?'selected':''}>${d}</option>`).join('')}</select></label><label>Activity (optional)<input name="activity" maxlength="100" placeholder="Beach, surf, Hāna…"></label><button>${busy?'Uploading…':'Upload photos'}</button></fieldset></form>`:'<p class="guest-readonly">Guest view · browse photos without changing anything.</p>'}</section>
-    ${requestsPanel()}<section class="card memories"><h3>Trip gallery</h3><div class="photo-filters"><label>Person<select id="photo-person"><option value="">Everyone</option>${PEOPLE.map(p=>`<option ${person===p?'selected':''}>${p}</option>`).join('')}</select></label><label>Day<select id="photo-day"><option value="">All days</option>${days().map(d=>`<option ${day===d?'selected':''}>${d}</option>`).join('')}</select></label><button id="photo-refresh" ${busy?'disabled':''}>Refresh</button>${rows.length?`<button id="photo-save-all" ${busy?'disabled':''}>⬇ Save these photos</button>`:''}</div>${rows.length?`<p class="sub">Save these photos gets every photo that matches the Person and Day picks. On iPhone, pick Save Images for Photos or Drive for Google Drive. On Android, download them to the phone or share them to Drive.</p>`:''}${notice&&!ready?`<p class="photo-note">${esc(notice)}</p>`:''}${readyPanel()}${requestBar()}<p class="sub">Photo links refresh for five minutes. Tap Refresh if an image expires.</p>${loading?'<p role="status">Loading photos…</p>':''}<div class="memory-grid">${rows.map(r=>`<figure>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(r.url)}" alt="${esc(r.caption||r.activity||'Trip photo')}" loading="lazy" referrerpolicy="no-referrer"></a>`:'<p>Photo unavailable</p>'}<figcaption><b>${esc(r.person)}</b>${r.trip_day?` · ${esc(r.trip_day)}`:''}<p>${esc(r.activity)}</p><p>${esc(r.caption)}</p>${r.url?`<button type="button" class="photo-save" data-photo-save="${esc(r.id)}" ${busy?'disabled':''}>⬇ Save photo</button>`:''}${photoExtras(r)}${canDelete()&&!selecting?`<button type="button" data-photo-delete="${esc(r.id)}" ${busy?'disabled':''}>Delete photo</button>`:''}</figcaption></figure>`).join('')}</div>${!rows.length&&!loading?'<p>No photos to show yet. Upload one or try another filter.</p>':''}${more?'<button id="photo-more">Show more</button>':''}</section>`;
+    ${requestsPanel()}<section class="card memories"><h3>Trip gallery</h3><div class="photo-filters"><label>Person<select id="photo-person"><option value="">Everyone</option>${PEOPLE.map(p=>`<option ${person===p?'selected':''}>${p}</option>`).join('')}</select></label><label>Day<select id="photo-day"><option value="">All days</option>${days().map(d=>`<option ${day===d?'selected':''}>${d}</option>`).join('')}</select></label><button id="photo-refresh" ${busy?'disabled':''}>Refresh</button>${rows.length?`<button id="photo-save-all" ${busy?'disabled':''}>⬇ Save these photos</button>`:''}</div>${rows.length?`<p class="sub">Save these photos gets every photo that matches the Person and Day picks. On iPhone, pick Save Images for Photos or Drive for Google Drive. On Android, download them to the phone or share them to Drive.</p>`:''}${notice&&!ready?`<p class="photo-note">${esc(notice)}</p>`:''}${readyPanel()}${requestBar()}<p class="sub">Photo links refresh for five minutes. Tap Refresh if an image expires.</p>${loading?'<p role="status">Loading photos…</p>':''}<div class="memory-grid">${rows.map(r=>`<figure>${r.url?`<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(r.url)}" alt="${esc(r.caption||r.activity||'Trip photo')}" loading="lazy" referrerpolicy="no-referrer"></a>`:'<p>Photo unavailable</p>'}<figcaption><b>${esc(r.person)}</b>${r.trip_day?` · ${esc(r.trip_day)}`:''}<p>${esc(r.activity)}</p><p>${esc(r.caption)}</p>${r.url?(ANDROID?`<a class="photo-save photo-link" href="${esc(dlUrl(r.url,linkName(r)))}" data-photo-dl="${esc(r.id)}">⬇ Save photo</a>`:`<button type="button" class="photo-save" data-photo-save="${esc(r.id)}" ${busy?'disabled':''}>⬇ Save photo</button>`):''}${photoExtras(r)}${canDelete()&&!selecting?`<button type="button" data-photo-delete="${esc(r.id)}" ${busy?'disabled':''}>Delete photo</button>`:''}</figcaption></figure>`).join('')}</div>${!rows.length&&!loading?'<p>No photos to show yet. Upload one or try another filter.</p>':''}${more?'<button id="photo-more">Show more</button>':''}</section>`;
   }
   async function normalize(file) {
     if(!file||file.size===0||file.size>40*1024*1024)throw Error('Choose a non-empty photo under 40 MB.');
@@ -241,6 +242,10 @@ const MauiPhotos = (() => {
   /* Saving photos: read-only. Downloads copies of the shared images; never changes photos, cards, points or packs. */
   function readyPanel() {
     if(!ready)return '';
+    if(ready.links) {
+      const n=ready.total;
+      return `<div class="photo-ready" role="status"><p><b>${n===1?'Your photo is ready.':`${n} photos are ready.`}</b> Download saves ${n===1?'it':'them'} to your Downloads folder, where Files, Gallery and Google Photos can see ${n===1?'it':'them'}.${n>1?' If Chrome asks to allow several downloads, tap Allow.':''}</p><button type="button" id="photo-download-now">⬇ Download ${n===1?'photo':`${n} photos`}</button><button type="button" id="photo-share-cancel" class="photo-quiet">Done</button>${n>1?`<details class="photo-each"><summary>Or tap each photo</summary><p>${ready.links.map((l,i)=>`<a href="${esc(l.url)}">${i+1}</a>`).join(' ')}</p></details>`:''}</div>`;
+    }
     const n=ready.total,one=n===1,chunk=ready.chunks[ready.next]||[],start=ready.chunks.slice(0,ready.next).reduce((t,c)=>t+c.length,0);
     const range=chunk.length===n?(one?'':` ${n}`):` ${start+1}–${start+chunk.length} of ${n}`;
     const shareBtn=ready.share&&chunk.length?`<button type="button" id="photo-share-next">${ANDROID?'↗ Share to Drive or an app':'⬇ Save'}${ANDROID?(chunk.length===n?'':` (${start+1}–${start+chunk.length} of ${n})`):` ${one?'photo':'photos'}${range}`}</button>`:'';
@@ -257,6 +262,30 @@ const MauiPhotos = (() => {
     let base=['maui',date,safeName(r.person)||'photo',safeName(r.activity).slice(0,24)].filter(Boolean).join('-'),name=`${base}.jpg`,n=2;
     while(used.has(name))name=`${base}-${n++}.jpg`;
     used.add(name);return name;
+  }
+  // Android: real https download links. Supabase sends these back as a file to save (Content-Disposition), which works where blob links do not.
+  const dlUrl = (url,name) => `${url}${url.includes('?')?'&':'?'}download=${encodeURIComponent(name)}`;
+  const linkName = r => fileName(r,new Set()).replace(/\.jpg$/,`-${safeName(String(r.id)).slice(0,6)}.jpg`);
+  function openLink(url) {
+    const a=document.createElement('a');a.href=url;a.rel='noopener';a.style.display='none';document.body.appendChild(a);a.click();a.remove();
+  }
+  const ANDROID_HELP = 'Look in Files, then Downloads. If nothing is there, open the app in Chrome itself (not from a link inside another app) and try again.';
+  async function freshLink(id) {
+    const r=rows.find(x=>x.id===id);if(!r||busy)return;
+    busy=true;notice='Getting the photo…';repaint();
+    try{
+      const s=await client.storage.from(BUCKET).createSignedUrl(r.storage_path,300,{download:linkName(r)});
+      if(s.error||!s.data?.signedUrl)throw Error('The photo could not download. Check your connection and try again.');
+      openLink(s.data.signedUrl);notice=`Photo downloading. ${ANDROID_HELP}`;
+    }catch(e){notice=e.message;}
+    finally{busy=false;repaint();}
+  }
+  async function downloadLinks(links) {
+    for(let i=0;i<links.length;i++){
+      if(links.length>1){notice=`Downloading ${i+1} of ${links.length}…`;repaint();}
+      openLink(links[i].url);
+      if(i<links.length-1)await pause(900);
+    }
   }
   async function fetchPhoto(r,used) {
     const got=await client.storage.from(BUCKET).download(r.storage_path);
@@ -324,8 +353,8 @@ const MauiPhotos = (() => {
     if(!ready||busy)return;
     const current=ready;busy=true;
     try{
-      await downloadMany(current.files);
-      notice=current.total===1?'Photo downloaded. Look in your Downloads.':`Downloaded ${current.total} photos. Look in your Downloads.`;
+      if(current.links){await downloadLinks(current.links);notice=`${current.total===1?'Photo':`${current.total} photos`} sent to Downloads. ${ANDROID_HELP}`;}
+      else{await downloadMany(current.files);notice=current.total===1?'Photo downloaded. Look in your Downloads.':`Downloaded ${current.total} photos. Look in your Downloads.`;}
       if(ready===current)ready=null;
     }catch{notice='The download did not start. Tap Download to try again.';}
     finally{busy=false;repaint();}
@@ -358,6 +387,15 @@ const MauiPhotos = (() => {
       const result=await query;if(result.error)throw Error('Photos could not load. Check your connection and try again.');
       const list=result.data.slice(0,MAX_SAVE),files=[],used=new Set(),missed=[];
       if(!list.length){notice='No photos match these picks yet.';return;}
+      if(ANDROID) {
+        const signed=await client.storage.from(BUCKET).createSignedUrls(list.map(r=>r.storage_path),1800);
+        if(signed.error)throw Error('Photos could not load. Check your connection and try again.');
+        if(run!==epoch)return;
+        const links=list.map((r,i)=>signed.data[i]?.signedUrl?{url:dlUrl(signed.data[i].signedUrl,fileName(r,used))}:null).filter(Boolean);
+        if(!links.length)throw Error('The photos could not download. Check your connection and try again.');
+        ready={links,total:links.length};notice=result.data.length>MAX_SAVE?`Only the first ${MAX_SAVE} go at once. Pick a day to get the rest.`:'';
+        return;
+      }
       for(let i=0;i<list.length;i++){
         if(run!==epoch)return;
         notice=`Getting photo ${i+1} of ${list.length}…`;repaint();
@@ -375,6 +413,10 @@ const MauiPhotos = (() => {
     finally{busy=false;repaint();}
   }
   function bind() {
+    document.querySelectorAll("[data-photo-dl]").forEach(link=>link.onclick=e=>{
+      if(busy||Date.now()-signedAt>240000){e.preventDefault();void freshLink(link.dataset.photoDl);return;}
+      setTimeout(()=>{notice=`Photo downloading. ${ANDROID_HELP}`;repaint();},800);
+    });
     document.querySelectorAll("[data-photo-save]").forEach(button=>button.onclick=()=>void savePhoto(button.dataset.photoSave));
     const all=document.getElementById('photo-save-all');if(all)all.onclick=()=>void saveAll();
     const share=document.getElementById('photo-share-next');if(share)share.onclick=shareReady;
